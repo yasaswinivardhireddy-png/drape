@@ -1,0 +1,15 @@
+target/
+*.class
+*.log
+indexer/indexer
+indexer/indexer.exe
+*.exe
+.idea/
+.vscode/
+*.iml
+.DS_Store
+tools/
+results/
+__pycache__/
+*.pyc
+.env

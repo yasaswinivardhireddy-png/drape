@@ -1,0 +1,115 @@
+spring:
+  application:
+    name: drape-api
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/drape}
+    username: ${DB_USER:drape}
+    password: ${DB_PASSWORD:drape}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:40}
+      connection-timeout: 5000
+  flyway:
+    enabled: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 2s
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:29092}
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+        max.in.flight.requests.per.connection: 5
+        linger.ms: 5
+    consumer:
+      auto-offset-reset: latest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+  jackson:
+    default-property-inclusion: always
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+  tomcat:
+    threads:
+      max: 400
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+drape:
+  admin:
+    enabled: ${DRAPE_ADMIN_ENABLED:false}
+  catalog:
+    topic: catalog.changes
+    partitions: 6
+  outbox:
+    relay-enabled: true
+    poll-interval: 100ms
+    batch-size: 1000
+  search:
+    es-url: ${ES_URL:http://localhost:9200}
+    index: styles
+    timeout: 2s
+  pdp:
+    ttl: 10m
+    ttl-jitter: 0.1
+    lock-ttl: 3s
+    version-memory: 2h
+    lock-wait-attempts: 20
+    lock-wait-step: 10ms
+    invalidation-enabled: true
+  checkout:
+    reservation-ttl: ${DRAPE_RESERVATION_TTL:5m}
+    sweep-interval: 1s
+    reconcile-interval: 30s
+    max-lines: 10
+    max-qty-per-line: 5
+    rate-limit:
+      enabled: ${DRAPE_RATE_LIMIT_ENABLED:true}
+      capacity: 10
+      refill-per-second: 1
+  payments:
+    decline-rate: ${DRAPE_PAYMENT_DECLINE_RATE:0}
+    latency: ${DRAPE_PAYMENT_LATENCY:0ms}
+  promotions:
+    coupons:
+      - code: FLASH200
+        flat-off-paise: 20000
+        min-cart-paise: 149900
+        group: cart-promo
+      - code: STYLE10
+        percent: 10
+        max-discount-paise: 30000
+        min-cart-paise: 99900
+        group: cart-promo
+    bank-offers:
+      - id: HDFC10
+        bank: HDFC
+        percent: 10
+        cap-paise: 15000
+        min-cart-paise: 199900
+    bundles:
+      - id: TEES_B2G1
+        buy: 2
+        free: 1
+        categories: [T-Shirts]
+        group: cart-promo

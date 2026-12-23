@@ -1,0 +1,57 @@
+{
+  "settings": {
+    "number_of_shards": 1,
+    "number_of_replicas": 0,
+    "refresh_interval": "1s",
+    "analysis": {
+      "analyzer": {
+        "text_en": {
+          "type": "custom",
+          "tokenizer": "standard",
+          "filter": ["lowercase", "asciifolding", "porter_stem"]
+        }
+      }
+    }
+  },
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "style_id": {"type": "long"},
+      "version": {"type": "long"},
+      "deleted": {"type": "boolean"},
+      "name": {"type": "text", "analyzer": "text_en", "copy_to": "search_text"},
+      "brand": {
+        "type": "keyword",
+        "copy_to": "search_text",
+        "fields": {"text": {"type": "text", "analyzer": "text_en"}}
+      },
+      "category": {
+        "type": "keyword",
+        "copy_to": "search_text",
+        "fields": {"text": {"type": "text", "analyzer": "text_en"}}
+      },
+      "gender": {"type": "keyword", "copy_to": "search_text"},
+      "description": {"type": "text", "analyzer": "text_en"},
+      "search_text": {"type": "text", "analyzer": "text_en"},
+      "mrp": {"type": "long"},
+      "price": {"type": "long"},
+      "discount_pct": {"type": "integer"},
+      "popularity": {"type": "integer"},
+      "created_at": {"type": "date"},
+      "updated_at": {"type": "date"},
+      "in_stock": {"type": "boolean"},
+      "colours": {"type": "keyword", "copy_to": "search_text"},
+      "sizes": {"type": "keyword"},
+      "attributes": {"type": "flattened"},
+      "skus": {
+        "type": "nested",
+        "properties": {
+          "sku_id": {"type": "keyword"},
+          "size": {"type": "keyword"},
+          "colour": {"type": "keyword"},
+          "stock": {"type": "integer"}
+        }
+      }
+    }
+  }
+}

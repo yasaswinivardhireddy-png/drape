@@ -1,0 +1,163 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  java:
+    name: API — unit + Testcontainers ITs (PostgreSQL, Redis, Kafka, Elasticsearch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: mvn verify (surefire unit tests, failsafe integration tests)
+        run: mvn -B -ntp verify
+      - name: Test report
+        if: always()
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import glob, xml.etree.ElementTree as ET
+          for title, pattern in (("Unit tests", "target/surefire-reports/TEST-*.xml"),
+                                 ("Integration tests (Testcontainers)", "target/failsafe-reports/TEST-*.xml")):
+              rows, total = [], [0, 0, 0]
+              for path in sorted(glob.glob(pattern)):
+                  s = ET.parse(path).getroot()
+                  n, f, sk = int(s.get("tests")), int(s.get("failures")) + int(s.get("errors")), int(s.get("skipped"))
+                  total = [a + b for a, b in zip(total, (n, f, sk))]
+                  rows.append(f"| {s.get('name').rsplit('.', 1)[-1]} | {n} | {f} | {sk} |")
+              print(f"### {title}\n\n| Test class | Tests | Failed | Skipped |\n|---|---|---|---|")
+              print("\n".join(rows))
+              print(f"| **Total** | **{total[0]}** | **{total[1]}** | **{total[2]}** |\n")
+          EOF
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: java-test-reports
+          path: |
+            api/target/surefire-reports
+            api/target/failsafe-reports
+
+  go:
+    name: Indexer — unit + integration (Kafka, Elasticsearch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      kafka:
+        image: apache/kafka:3.9.1
+        ports:
+          - 9092:9092
+        options: >-
+          --health-cmd "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"
+          --health-interval 5s --health-timeout 10s --health-retries 30
+      elasticsearch:
+        image: docker.elastic.co/elasticsearch/elasticsearch:8.17.0
+        env:
+          discovery.type: single-node
+          xpack.security.enabled: "false"
+          ES_JAVA_OPTS: -Xms512m -Xmx512m
+        ports:
+          - 9200:9200
+        options: >-
+          --health-cmd "curl -fs http://localhost:9200/_cluster/health"
+          --health-interval 5s --health-timeout 5s --health-retries 40
+    defaults:
+      run:
+        working-directory: indexer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+          cache-dependency-path: indexer/go.sum
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+      - name: go vet
+        run: go vet -tags integration ./...
+      - name: Unit tests (race detector)
+        run: go test -race -count=1 -v ./... 2>&1 | tee unit.log
+      - name: Integration test against real Kafka + Elasticsearch
+        env:
+          KAFKA_BROKERS: localhost:9092
+          ES_URL: http://localhost:9200
+        run: go test -tags integration -count=1 -v -run AgainstReal ./cmd/indexer 2>&1 | tee integration.log
+      - name: Test report
+        if: always()
+        run: |
+          {
+            echo "### Go tests"
+            echo
+            echo "| Suite | Top-level tests passed | Subtests passed | Failed |"
+            echo "|---|---|---|---|"
+            for f in unit integration; do
+              [ -f $f.log ] || continue
+              echo "| $f | $(grep -cE '^--- PASS' $f.log) | $(grep -cE '^ +--- PASS' $f.log) | $(grep -cE -- '--- FAIL' $f.log) |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  e2e:
+    name: End-to-end — 100k-style catalog, search load, flash sale, indexer chaos
+    needs: [java, go]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      DRAPE_RESERVATION_TTL: 15s
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the stack (PostgreSQL, Redis, Kafka KRaft, Elasticsearch, API, indexer)
+        run: docker compose up -d --build --wait --wait-timeout 600
+      - name: Seed 100,000 styles
+        run: python3 scripts/seed_catalog.py --styles 100000
+      - name: Wait for the index to converge to PostgreSQL
+        run: python3 scripts/wait_converged.py --timeout 900 --name seed_convergence
+      - name: Search load
+        run: python3 scripts/search_load.py --seconds 60
+      - name: Product page load (Redis cache-aside)
+        run: python3 scripts/pdp_load.py --seconds 30
+      - name: Flash sale
+        run: python3 scripts/flash_sale.py --hold-ttl 15
+      - name: Indexer chaos (SIGKILL + graceful restart + poison message under write load)
+        run: python3 scripts/chaos_indexer.py --seconds 60
+      - name: Results summary
+        if: always()
+        run: |
+          {
+            echo "### End-to-end results"
+            for f in results/*.json; do
+              [ -f "$f" ] || continue
+              echo
+              echo "#### $(basename "$f" .json)"
+              echo '```json'
+              cat "$f"
+              echo
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Container stats
+        if: always()
+        run: docker stats --no-stream
+      - name: Compose logs
+        if: failure()
+        run: docker compose logs --no-color --tail 300
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-results
+          path: results
