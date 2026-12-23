@@ -167,7 +167,29 @@ KAFKA_BROKERS=localhost:29092 ES_URL=http://localhost:9200 go test -tags integra
 
 ## Results
 
-_Filled in from the CI end-to-end job._
+From the end-to-end CI job ([run 51330856421](https://github.com/yasaswinivardhireddy-png/drape/actions/runs/51330856421)):
+the whole stack (PostgreSQL 17, Redis 7, Kafka 3.9 KRaft, Elasticsearch 8.17, the API and the indexer) and the load
+generators share one 4-vCPU `ubuntu-24.04` GitHub runner, so the latencies are an upper bound, not a tuned benchmark.
+
+| Measure | Result |
+|---|---|
+| Catalog | **100,000 styles, 668,777 SKUs** seeded through the API in 41.6 s (2,406 styles/s, each one a PostgreSQL write + outbox event); the Go indexer kept up: Elasticsearch matched PostgreSQL (count and version checksum) **1.3 s** after the last write |
+| Flash sale | **3,000 buyers** (2,500 in the first wave from 500 concurrent clients, 15% double-clicks and 15% retries with the same `Idempotency-Key`, 4% declined cards, 6% abandoned payments) against **100 units** of the hot SKU plus 50 and 25 of two others, single- and multi-SKU carts: 3,235 checkout requests in 6.4 s (**507 req/s**, p50 849 ms, p99 2.4 s with every buyer racing at once) |
+| No oversell | **100** orders confirmed for the hot SKU's 100 units, **0 oversold** units on any SKU; the 5 abandoned holds expired after the 15 s TTL and their stock went back on sale |
+| Exactly one order per key | **0** idempotency keys with more than one order (886 replays returned the original order); **100** payment captures for **100** paid orders |
+| Reconciliation | Redis stock + held + sold in PostgreSQL == units loaded, for every SKU: **ok** |
+| Search | 60 s of mixed queries (free text with typos, filters, facets, sorts, deep pages) from 32 clients over the 100k-style index: **285 req/s**, p50 **102 ms**, p95 207 ms, p99 **277 ms**, 0 errors (Elasticsearch `took` p50 81 ms) |
+| Search correctness | Typos `jeens`, `sneekers`, `kurtha`, `sare` → 10 of the top 10 hits in the right category; 20 pages of `search_after` → 2,000 hits, no duplicates; facets for brand, category, colour, size, gender, price and discount |
+| Product page | 30 s of Zipf-distributed traffic over 20,000 styles from 32 clients: **3,735 req/s**, p50 **6.7 ms**, p99 **28 ms**, **90.3%** Redis hit ratio, 0 errors |
+| Indexer chaos | 60 s of concurrent writes (34,266 price changes, 11,056 stock changes, 439 deletes over 3,000 styles; 763 writes/s) while the indexer was **SIGKILLed**, restarted, sent a poison message and later restarted gracefully: the index **converged 1.1 s** after the last write, **0** of the 3,000 touched styles differ from PostgreSQL in version or price, and the poison message landed on `catalog.changes.dlq` |
+
+Test counts from the same run: **139** Java unit tests, **26** Java integration tests (Testcontainers), **19** Go unit
+tests (+8 subtests) and **1** Go integration test against real Kafka and Elasticsearch.
+
+**What the first CI runs caught.** The indexer's `run` function created its own signal-bound context and ignored the
+one it was given, so cancelling it (as the integration test does on cleanup) never stopped it; the test hung until
+the 10-minute timeout. The flash-sale integration test also corrected an assumption: loading a sale sets the
+catalog stock to the sale quantity, so confirmed orders take it to zero, not to "original minus sold".
 
 ## License
 
