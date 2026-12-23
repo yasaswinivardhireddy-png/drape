@@ -9,6 +9,11 @@
           "type": "custom",
           "tokenizer": "standard",
           "filter": ["lowercase", "asciifolding", "porter_stem"]
+        },
+        "text_plain": {
+          "type": "custom",
+          "tokenizer": "standard",
+          "filter": ["lowercase", "asciifolding"]
         }
       }
     }
@@ -32,7 +37,11 @@
       },
       "gender": {"type": "keyword", "copy_to": "search_text"},
       "description": {"type": "text", "analyzer": "text_en"},
-      "search_text": {"type": "text", "analyzer": "text_en"},
+      "search_text": {
+        "type": "text",
+        "analyzer": "text_en",
+        "fields": {"plain": {"type": "text", "analyzer": "text_plain"}}
+      },
       "mrp": {"type": "long"},
       "price": {"type": "long"},
       "discount_pct": {"type": "integer"},

@@ -23,13 +23,19 @@ public final class SearchQueryBuilder {
 
         ObjectNode bool = body.putObject("query").putObject("bool");
         if (r.hasText()) {
-            // every word must match somewhere (name, brand, category, colour, gender), with typo tolerance
-            bool.putArray("must").addObject().putObject("match").putObject("search_text")
-                    .put("query", r.q().trim())
-                    .put("operator", "and")
-                    .put("fuzziness", "AUTO")
-                    .put("prefix_length", 1)
-                    .put("max_expansions", 50);
+            // every word must match somewhere (name, brand, category, colour, gender), with typo tolerance:
+            // stemmed text catches plurals ("dresses"), unstemmed text catches typos the stemmer would
+            // distort further ("dres" stems to "dre", two edits from "dress")
+            ArrayNode either = bool.putArray("must").addObject().putObject("bool").put("minimum_should_match", 1)
+                    .putArray("should");
+            for (String field : new String[] {"search_text", "search_text.plain"}) {
+                either.addObject().putObject("match").putObject(field)
+                        .put("query", r.q().trim())
+                        .put("operator", "and")
+                        .put("fuzziness", "AUTO")
+                        .put("prefix_length", 1)
+                        .put("max_expansions", 50);
+            }
             ArrayNode should = bool.putArray("should");
             should.addObject().putObject("match_phrase").putObject("name").put("query", r.q().trim()).put("boost", 3);
             should.addObject().putObject("match").putObject("brand.text").put("query", r.q().trim()).put("boost", 2);

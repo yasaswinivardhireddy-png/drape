@@ -43,9 +43,6 @@ func run(ctx context.Context, log *slog.Logger) error {
 	group := env("KAFKA_GROUP", "drape-indexer")
 	partitions := envInt("TOPIC_PARTITIONS", 6)
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	m := metrics.New(reg)

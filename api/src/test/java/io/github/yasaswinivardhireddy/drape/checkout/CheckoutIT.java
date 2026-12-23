@@ -145,7 +145,9 @@ class CheckoutIT extends IntegrationTest {
         long multiSku = results.stream().filter(r -> r.getStatusCode() == HttpStatus.CREATED)
                 .filter(r -> r.getBody().lines().size() == 2).count();
         assertThat(reservations.available(l)).isEqualTo(40 - 2 * multiSku);
-        assertThat(catalogRepo.findSku(m).orElseThrow().stock()).isEqualTo(75);
+        // loading the sale set the catalog stock to the sale quantity; confirmed orders take it down to zero
+        assertThat(catalogRepo.findSku(m).orElseThrow().stock()).isZero();
+        assertThat(catalogRepo.findSku(l).orElseThrow().stock()).isEqualTo((int) (40 - 2 * multiSku));
         assertThat(reconciler.reconcile().ok()).isTrue();
     }
 

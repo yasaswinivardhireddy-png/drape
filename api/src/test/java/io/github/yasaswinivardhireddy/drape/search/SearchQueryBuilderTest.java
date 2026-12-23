@@ -21,11 +21,16 @@ class SearchQueryBuilderTest {
     @Test
     void textQueryIsFuzzyAndRequiresEveryWord() {
         JsonNode body = builder.build(req("blue jeens"), null);
-        JsonNode match = body.at("/query/bool/must/0/match/search_text");
-        assertThat(match.path("query").asText()).isEqualTo("blue jeens");
-        assertThat(match.path("fuzziness").asText()).isEqualTo("AUTO");
-        assertThat(match.path("operator").asText()).isEqualTo("and");
-        assertThat(match.path("prefix_length").asInt()).isEqualTo(1);
+        JsonNode either = body.at("/query/bool/must/0/bool");
+        assertThat(either.path("minimum_should_match").asInt()).isEqualTo(1);
+        // stemmed and unstemmed copies of the same text
+        for (int i = 0; i < 2; i++) {
+            JsonNode match = either.at("/should/" + i + "/match/" + (i == 0 ? "search_text" : "search_text.plain"));
+            assertThat(match.path("query").asText()).isEqualTo("blue jeens");
+            assertThat(match.path("fuzziness").asText()).isEqualTo("AUTO");
+            assertThat(match.path("operator").asText()).isEqualTo("and");
+            assertThat(match.path("prefix_length").asInt()).isEqualTo(1);
+        }
         assertThat(body.at("/query/bool/should")).hasSize(3);
     }
 

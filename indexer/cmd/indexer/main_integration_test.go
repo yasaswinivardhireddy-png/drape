@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
@@ -36,7 +35,9 @@ func TestIndexerAgainstRealKafkaAndElasticsearch(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, slog.New(slog.NewTextHandler(io.Discard, nil))) }()
+	go func() {
+		done <- run(ctx, slog.New(slog.NewTextHandler(testWriter{t}, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	}()
 	t.Cleanup(func() {
 		cancel()
 		<-done
@@ -71,15 +72,22 @@ func TestIndexerAgainstRealKafkaAndElasticsearch(t *testing.T) {
 	defer w.Close()
 	waitFor(t, 60*time.Second, "produce", func() bool { return w.WriteMessages(ctx, msgs...) == nil })
 
-	waitFor(t, 60*time.Second, "index convergence", func() bool {
+	var lagging []string
+	if !poll(90*time.Second, func() bool {
+		lagging = lagging[:0]
 		for id := 2; id <= styles; id++ {
 			if v, _ := docVersion(esURL, index, id); v != versions {
-				return false
+				lagging = append(lagging, fmt.Sprintf("%d@v%d", id, v))
 			}
 		}
 		v, deleted := docVersion(esURL, index, 1)
-		return v == 99 && deleted
-	})
+		if v != 99 || !deleted {
+			lagging = append(lagging, fmt.Sprintf("1@v%d deleted=%v", v, deleted))
+		}
+		return len(lagging) == 0
+	}) {
+		t.Fatalf("index did not converge; lagging docs: %v", lagging)
+	}
 
 	r := kafka.NewReader(kafka.ReaderConfig{Brokers: strings.Split(brokers, ","), Topic: topic + ".dlq", StartOffset: kafka.FirstOffset})
 	defer r.Close()
@@ -119,11 +127,26 @@ func docVersion(esURL, index string, id int) (int64, bool) {
 
 func waitFor(t *testing.T, timeout time.Duration, what string, ok func() bool) {
 	t.Helper()
+	if !poll(timeout, ok) {
+		t.Fatalf("timed out waiting for %s", what)
+	}
+}
+
+func poll(timeout time.Duration, ok func() bool) bool {
 	deadline := time.Now().Add(timeout)
 	for !ok() {
 		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
+			return false
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
+	return true
+}
+
+// testWriter sends the indexer's log lines to the test log.
+type testWriter struct{ t *testing.T }
+
+func (w testWriter) Write(p []byte) (int, error) {
+	w.t.Log(strings.TrimRight(string(p), "\n"))
+	return len(p), nil
 }

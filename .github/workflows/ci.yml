@@ -80,6 +80,7 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 40
     defaults:
       run:
+        shell: bash
         working-directory: indexer
     steps:
       - uses: actions/checkout@v4
@@ -97,7 +98,7 @@ jobs:
         env:
           KAFKA_BROKERS: localhost:9092
           ES_URL: http://localhost:9200
-        run: go test -tags integration -count=1 -v -run AgainstReal ./cmd/indexer 2>&1 | tee integration.log
+        run: go test -tags integration -count=1 -timeout 5m -v -run AgainstReal ./cmd/indexer 2>&1 | tee integration.log
       - name: Test report
         if: always()
         run: |
