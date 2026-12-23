@@ -144,7 +144,7 @@ class SearchIT extends IntegrationTest {
         assertThat(names(r)).containsExactlyInAnyOrder("Slim Fit Jeans", "Skinny Jeans");
         assertThat(search("q=jeens&includeOutOfStock=true").hits()).extracting(SearchResponse.Hit::name)
                 .contains("Relaxed Jeans").doesNotContain("Ghost Jeans");
-        assertThat(names(search("q=florl%20dres"))).containsExactly("Floral Wrap Dress");
+        assertThat(names(search("q=florl dres"))).containsExactly("Floral Wrap Dress");
     }
 
     @Test
